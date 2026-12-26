@@ -116,7 +116,7 @@ struct PianoRollPreviewView: View {
         }
     }
 
-    private var rootRGB: RGBColor {
+    private var rootRGB: MacKeyRollCore.RGBColor {
         settings.useDistinctRootColor ? settings.rootColor : settings.inKeyColor
     }
 
@@ -203,7 +203,7 @@ struct PianoRollPreviewView: View {
         return swiftUIColor(settings.inKeyColor, opacity: 0.90)
     }
 
-    private func swiftUIColor(_ color: RGBColor, opacity: Double) -> Color {
+    private func swiftUIColor(_ color: MacKeyRollCore.RGBColor, opacity: Double) -> Color {
         Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: opacity)
     }
 }

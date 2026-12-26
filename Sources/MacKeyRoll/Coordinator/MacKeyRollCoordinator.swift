@@ -40,14 +40,14 @@ final class MacKeyRollCoordinator: ObservableObject {
 
     init(
         settingsStore: AppSettingsStore = AppSettingsStore(),
-        permissionService: AccessibilityPermissionService = AccessibilityPermissionService(),
-        launchAtLoginService: LaunchAtLoginService = LaunchAtLoginService(),
-        updateChecker: GitHubUpdateChecker = GitHubUpdateChecker()
+        permissionService: AccessibilityPermissionService? = nil,
+        launchAtLoginService: LaunchAtLoginService? = nil,
+        updateChecker: GitHubUpdateChecker? = nil
     ) {
         self.settingsStore = settingsStore
-        self.permissionService = permissionService
-        self.launchAtLoginService = launchAtLoginService
-        self.updateChecker = updateChecker
+        self.permissionService = permissionService ?? AccessibilityPermissionService()
+        self.launchAtLoginService = launchAtLoginService ?? LaunchAtLoginService()
+        self.updateChecker = updateChecker ?? GitHubUpdateChecker()
 
         let loaded = settingsStore.load()
         self.settings = loaded

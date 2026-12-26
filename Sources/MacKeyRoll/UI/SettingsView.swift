@@ -350,10 +350,10 @@ struct SettingsView: View {
         }
     }
 
-    private func colorControlRow(title: String, selection: Binding<RGBColor>) -> some View {
+    private func colorControlRow(title: String, selection: Binding<MacKeyRollCore.RGBColor>) -> some View {
         LabeledContent(title) {
             HStack(spacing: 6) {
-                ForEach(RGBColor.presets) { preset in
+                ForEach(MacKeyRollCore.RGBColor.presets) { preset in
                     let isSelected = preset.color == selection.wrappedValue
                     Button {
                         selection.wrappedValue = preset.color
@@ -391,10 +391,10 @@ struct SettingsView: View {
         }
     }
 
-    private func rgbColor(from color: Color) -> RGBColor? {
+    private func rgbColor(from color: Color) -> MacKeyRollCore.RGBColor? {
         let nsColor = NSColor(color)
         guard let converted = nsColor.usingColorSpace(.sRGB) else { return nil }
-        return RGBColor(
+        return MacKeyRollCore.RGBColor(
             red: Double(converted.redComponent),
             green: Double(converted.greenComponent),
             blue: Double(converted.blueComponent)

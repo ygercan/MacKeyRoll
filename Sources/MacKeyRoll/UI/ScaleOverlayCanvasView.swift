@@ -202,7 +202,7 @@ final class ScaleOverlayCanvasView: NSView {
         return CGFloat(clamped)
     }
 
-    private func nsColor(_ color: RGBColor, alpha: CGFloat) -> NSColor {
+    private func nsColor(_ color: MacKeyRollCore.RGBColor, alpha: CGFloat) -> NSColor {
         NSColor(srgbRed: color.red, green: color.green, blue: color.blue, alpha: alpha)
     }
 }

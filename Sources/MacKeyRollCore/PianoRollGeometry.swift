@@ -191,11 +191,14 @@ public struct PianoRollGridMetrics: Equatable, Sendable {
     public func localNoteCutouts(maxCount: Int = 300) -> [Rect2D] {
         guard !midiNoteRects.isEmpty, !viewportRect.isEmpty else { return [] }
         let origin = overlayFrameRect
+        let h = rowHeight
+        let maxNoteHeight = h > 0 ? max(h * 1.6, 4.0) : Double.greatestFiniteMagnitude
         var result: [Rect2D] = []
         result.reserveCapacity(min(midiNoteRects.count, maxCount))
 
         for noteRect in midiNoteRects {
             if result.count >= maxCount { break }
+            guard noteRect.height <= maxNoteHeight else { continue }
             guard let clipped = noteRect.intersection(viewportRect) else { continue }
             guard clipped.width >= 1.0, clipped.height >= 1.0 else { continue }
             result.append(clipped.translated(dx: -origin.x, dy: -origin.y))

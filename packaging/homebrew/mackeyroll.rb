@@ -1,5 +1,5 @@
 cask "mackeyroll" do
-  version "1.0.0"
+  version "1.0.1"
   sha256 "<zip-sha256-updated-on-release>"
 
   url "https://github.com/ygercan/MacKeyRoll/releases/download/v#{version}/MacKeyRoll-v#{version}.zip"

@@ -1,17 +1,29 @@
 import AppKit
 import MacKeyRollCore
 
+private final class NonActivatingOverlayWindow: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
 /// Manages the single borderless, transparent, click-through `NSWindow` aligned directly above Logic Pro's Piano Roll.
-/// Uses `.normal` window level ordered `.above` the target DAW window so floating plugin windows (e.g. Serum) remain on top.
+/// Uses `normal + 1` (level 1) while Logic Pro is frontmost and unobstructed so clicking MIDI notes never buries
+/// the overlay, while staying strictly below floating plugin windows (e.g. Serum at level 3), menus, and popovers.
 @MainActor
 final class ScaleOverlayWindowManager {
-    private var overlayWindow: NSWindow?
+    private static let elevatedNormalLevel = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 1)
+
+    var onOverlayWindowNumberChanged: ((Int) -> Void)?
+
+    private var overlayWindow: NonActivatingOverlayWindow?
     private let canvasView = ScaleOverlayCanvasView(frame: .zero)
 
     private var isOverlayVisible = false
+    private var currentLayerMode: OverlayWindowLayerMode?
     private var lastFrameRect: NSRect = .zero
     private var lastTargetWindowNumber: Int = 0
     private var lastDAWFrontmost: Bool = false
+    private var reportedWindowNumber: Int = 0
 
     func render(
         frame: ActivePianoRollFrame,
@@ -64,16 +76,36 @@ final class ScaleOverlayWindowManager {
             )
         )
 
-        let needsReorder = !isOverlayVisible
-            || lastTargetWindowNumber != frame.targetWindowNumber
-            || lastDAWFrontmost != frame.isDAWFrontmost
+        let desiredMode = OverlayPlacementPolicy.layerMode(
+            isDAWFrontmost: frame.isDAWFrontmost,
+            hasOccludingNormalWindow: frame.hasOccludingNormalWindow
+        )
 
-        if needsReorder {
-            window.order(.above, relativeTo: frame.targetWindowNumber)
-            isOverlayVisible = true
-            lastTargetWindowNumber = frame.targetWindowNumber
-            lastDAWFrontmost = frame.isDAWFrontmost
+        switch desiredMode {
+        case .elevatedAboveNormal:
+            if currentLayerMode != .elevatedAboveNormal || !isOverlayVisible {
+                window.level = Self.elevatedNormalLevel
+                window.orderFrontRegardless()
+                currentLayerMode = .elevatedAboveNormal
+                isOverlayVisible = true
+            }
+        case .normalRelativeToTarget:
+            if currentLayerMode != .normalRelativeToTarget {
+                window.level = .normal
+                currentLayerMode = .normalRelativeToTarget
+            }
+            if !isOverlayVisible
+                || lastTargetWindowNumber != frame.targetWindowNumber
+                || !frame.isOverlayAboveTarget
+                || lastDAWFrontmost != frame.isDAWFrontmost {
+                window.order(.above, relativeTo: frame.targetWindowNumber)
+                isOverlayVisible = true
+            }
         }
+
+        lastTargetWindowNumber = frame.targetWindowNumber
+        lastDAWFrontmost = frame.isDAWFrontmost
+        reportWindowNumberIfChanged(window.windowNumber)
     }
 
     func hide() {
@@ -81,8 +113,10 @@ final class ScaleOverlayWindowManager {
         overlayWindow?.orderOut(nil)
         canvasView.update(state: nil)
         isOverlayVisible = false
+        currentLayerMode = nil
         lastTargetWindowNumber = 0
         lastDAWFrontmost = false
+        reportWindowNumberIfChanged(0)
     }
 
     func emergencyHide() {
@@ -90,21 +124,29 @@ final class ScaleOverlayWindowManager {
         canvasView.update(state: nil)
         overlayWindow = nil
         isOverlayVisible = false
+        currentLayerMode = nil
         lastFrameRect = .zero
         lastTargetWindowNumber = 0
         lastDAWFrontmost = false
+        reportWindowNumberIfChanged(0)
     }
 
     func forceReorderNextRender() {
         isOverlayVisible = false
     }
 
-    private func ensureWindow(initialFrame: NSRect) -> NSWindow {
+    private func reportWindowNumberIfChanged(_ newNumber: Int) {
+        guard newNumber != reportedWindowNumber else { return }
+        reportedWindowNumber = newNumber
+        onOverlayWindowNumberChanged?(newNumber)
+    }
+
+    private func ensureWindow(initialFrame: NSRect) -> NonActivatingOverlayWindow {
         if let overlayWindow {
             return overlayWindow
         }
 
-        let window = NSWindow(
+        let window = NonActivatingOverlayWindow(
             contentRect: initialFrame,
             styleMask: [.borderless],
             backing: .buffered,
@@ -117,7 +159,9 @@ final class ScaleOverlayWindowManager {
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
-        window.level = .normal
+        window.animationBehavior = .none
+        window.isExcludedFromWindowsMenu = true
+        window.level = Self.elevatedNormalLevel
         window.collectionBehavior = [
             .canJoinAllSpaces,
             .fullScreenAuxiliary,

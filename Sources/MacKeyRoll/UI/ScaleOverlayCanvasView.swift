@@ -75,8 +75,12 @@ final class ScaleOverlayCanvasView: NSView {
                 clipPath.addRect(gridRect)
                 for cutout in cutouts {
                     let rect = cutout.toCGRect().insetBy(dx: -0.5, dy: -0.25)
-                    let radius = min(2.5, rect.height * 0.25)
-                    clipPath.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
+                    let radius = min(2.5, rect.width * 0.5, rect.height * 0.5)
+                    if radius < 0.5 {
+                        clipPath.addRect(rect)
+                    } else {
+                        clipPath.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
+                    }
                 }
                 context.addPath(clipPath)
                 context.clip(using: .evenOdd)

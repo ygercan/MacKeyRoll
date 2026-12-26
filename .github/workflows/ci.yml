@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test --verbose
+
+      - name: Build Universal App, ZIP, and DMG
+        env:
+          UNIVERSAL: "1"
+          CREATE_ZIP: "1"
+          CREATE_DMG: "1"
+        run: |
+          chmod +x scripts/build.sh
+          ./scripts/build.sh
+          lipo -info build/MacKeyRoll.app/Contents/MacOS/MacKeyRoll
+
+      - name: Upload Universal Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacKeyRoll-macos-universal
+          path: |
+            build/MacKeyRoll-*.zip
+            build/MacKeyRoll-*.zip.sha256
+            build/MacKeyRoll-*.dmg
+            build/MacKeyRoll-*.dmg.sha256
+          if-no-files-found: error

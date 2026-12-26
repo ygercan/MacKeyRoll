@@ -1,0 +1,74 @@
+name: Release MacKeyRoll
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test --verbose
+
+      - name: Build Universal App, ZIP, and DMG
+        env:
+          UNIVERSAL: "1"
+          CREATE_ZIP: "1"
+          CREATE_DMG: "1"
+        run: |
+          chmod +x scripts/build.sh
+          ./scripts/build.sh
+          lipo -info build/MacKeyRoll.app/Contents/MacOS/MacKeyRoll
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            build/MacKeyRoll-*.dmg
+            build/MacKeyRoll-*.dmg.sha256
+            build/MacKeyRoll-*.zip
+            build/MacKeyRoll-*.zip.sha256
+
+      - name: Update Homebrew Tap (optional)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "${HOMEBREW_TAP_TOKEN}" ]]; then
+            echo "HOMEBREW_TAP_TOKEN is not configured; skipping automatic homebrew-tap bump."
+            exit 0
+          fi
+
+          VERSION="${GITHUB_REF_NAME#v}"
+          SHA256="$(awk '{print $1}' "build/MacKeyRoll-v${VERSION}.zip.sha256")"
+          if [[ -z "${SHA256}" ]]; then
+            echo "Failed to read SHA-256 from build/MacKeyRoll-v${VERSION}.zip.sha256"
+            exit 1
+          fi
+
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/ygercan/homebrew-tap.git" tap-repo
+          cd tap-repo
+          sed -i '' -E "s/^  version \".*\"/  version \"${VERSION}\"/" Casks/mackeyroll.rb
+          sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"${SHA256}\"/" Casks/mackeyroll.rb
+
+          if git diff --quiet Casks/mackeyroll.rb; then
+            echo "Casks/mackeyroll.rb already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Casks/mackeyroll.rb
+          git commit -m "chore: bump mackeyroll to v${VERSION}"
+          git push origin main

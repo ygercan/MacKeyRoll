@@ -184,7 +184,7 @@ struct MenuBarView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Picker("Scale", selection: $coordinator.settings.manualScaleID) {
-                        ForEach(ScaleCatalog.scalesByCategory, id: \.category) { group in
+                        ForEach(ScaleCatalog.scalesByCategory) { group in
                             Section(group.category.title) {
                                 ForEach(group.scales) { scale in
                                     Text(scale.name).tag(scale.id)

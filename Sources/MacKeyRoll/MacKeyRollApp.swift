@@ -36,10 +36,18 @@ struct MacKeyRollApp: App {
                 }
             )
         } label: {
-            Image(systemName: appDelegate.coordinator.isOverlayActive ? "pianokeys.inverse" : "pianokeys")
-                .symbolRenderingMode(.monochrome)
-                .accessibilityLabel("MacKeyRoll")
+            MenuBarIconView(coordinator: appDelegate.coordinator)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct MenuBarIconView: View {
+    @ObservedObject var coordinator: MacKeyRollCoordinator
+
+    var body: some View {
+        Image(systemName: coordinator.isOverlayActive ? "pianokeys.inverse" : "pianokeys")
+            .symbolRenderingMode(.monochrome)
+            .accessibilityLabel("MacKeyRoll")
     }
 }

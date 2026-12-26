@@ -24,7 +24,22 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run unit tests
-        run: swift test --verbose
+        run: |
+          set +e
+          swift test --verbose 2>&1 | tee /tmp/test.log
+          rc=${PIPESTATUS[0]}
+          if [[ "$rc" -ne 0 ]]; then
+            python3 - <<'PY'
+          import pathlib, re
+          text = pathlib.Path("/tmp/test.log").read_text(errors="replace")
+          lines = text.splitlines()
+          err_lines = [l for l in lines if re.search(r'\berror:|failed|XCTAssert|fatal error', l)]
+          chosen = err_lines[:8] if err_lines else lines[-25:]
+          summary = "%0A".join(l.replace("%", "%25").replace("\r", "") for l in chosen)
+          print(f"::error title=swift test failed::{summary}")
+          PY
+            exit "$rc"
+          fi
 
       - name: Build Universal App, ZIP, and DMG
         env:
@@ -33,7 +48,21 @@ jobs:
           CREATE_DMG: "1"
         run: |
           chmod +x scripts/build.sh
-          ./scripts/build.sh
+          set +e
+          ./scripts/build.sh 2>&1 | tee /tmp/build.log
+          rc=${PIPESTATUS[0]}
+          if [[ "$rc" -ne 0 ]]; then
+            python3 - <<'PY'
+          import pathlib, re
+          text = pathlib.Path("/tmp/build.log").read_text(errors="replace")
+          lines = text.splitlines()
+          err_lines = [l for l in lines if re.search(r'\berror:|failed|fatal error', l)]
+          chosen = err_lines[:8] if err_lines else lines[-25:]
+          summary = "%0A".join(l.replace("%", "%25").replace("\r", "") for l in chosen)
+          print(f"::error title=build.sh failed::{summary}")
+          PY
+            exit "$rc"
+          fi
           lipo -info build/MacKeyRoll.app/Contents/MacOS/MacKeyRoll
 
       - name: Upload Universal Artifacts

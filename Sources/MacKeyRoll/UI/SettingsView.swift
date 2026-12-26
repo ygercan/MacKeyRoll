@@ -2,7 +2,7 @@ import AppKit
 import MacKeyRollCore
 import SwiftUI
 
-enum SettingsSection: String, CaseIterable, Identifiable {
+enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     case general = "General"
     case appearance = "Appearance"
     case permissions = "Permissions"
@@ -27,7 +27,7 @@ struct SettingsView: View {
     @ObservedObject private var launchAtLoginService: LaunchAtLoginService
     @ObservedObject private var updateChecker: GitHubUpdateChecker
 
-    @State private var selectedSection: SettingsSection = .general
+    @State private var selectedSection: SettingsSection? = .general
 
     init(coordinator: MacKeyRollCoordinator) {
         self.coordinator = coordinator
@@ -58,7 +58,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var detailContent: some View {
-        switch selectedSection {
+        switch selectedSection ?? .general {
         case .general:
             generalPane
         case .appearance:
@@ -93,7 +93,7 @@ struct SettingsView: View {
                     }
                 }
                 Picker("Scale", selection: $coordinator.settings.manualScaleID) {
-                    ForEach(ScaleCatalog.scalesByCategory, id: \.category) { group in
+                    ForEach(ScaleCatalog.scalesByCategory) { group in
                         Section(group.category.title) {
                             ForEach(group.scales) { scale in
                                 Text(scale.name).tag(scale.id)
@@ -353,7 +353,7 @@ struct SettingsView: View {
     private func colorControlRow(title: String, selection: Binding<RGBColor>) -> some View {
         LabeledContent(title) {
             HStack(spacing: 6) {
-                ForEach(RGBColor.presets, id: \.name) { preset in
+                ForEach(RGBColor.presets) { preset in
                     let isSelected = preset.color == selection.wrappedValue
                     Button {
                         selection.wrappedValue = preset.color

@@ -60,15 +60,28 @@ public struct RGBColor: Equatable, Hashable, Codable, Sendable {
     public static let coralRose = RGBColor(hex: 0xFF375F)
     public static let slate = RGBColor(hex: 0x8E8E93)
 
-    public static let presets: [(name: String, color: RGBColor)] = [
-        ("Blue", .logicBlue),
-        ("Cyan", .studioCyan),
-        ("Emerald", .emerald),
-        ("Violet", .violet),
-        ("Amber", .warmAmber),
-        ("Rose", .coralRose),
-        ("Slate", .slate)
+    public static let presets: [ColorPreset] = [
+        ColorPreset(name: "Blue", color: .logicBlue),
+        ColorPreset(name: "Cyan", color: .studioCyan),
+        ColorPreset(name: "Emerald", color: .emerald),
+        ColorPreset(name: "Violet", color: .violet),
+        ColorPreset(name: "Amber", color: .warmAmber),
+        ColorPreset(name: "Rose", color: .coralRose),
+        ColorPreset(name: "Slate", color: .slate)
     ]
+}
+
+/// Named color swatch preset for Settings pickers (avoiding tuple KeyPaths in SwiftUI `ForEach`).
+public struct ColorPreset: Identifiable, Equatable, Hashable, Sendable {
+    public let name: String
+    public let color: RGBColor
+
+    public var id: String { name }
+
+    public init(name: String, color: RGBColor) {
+        self.name = name
+        self.color = color
+    }
 }
 
 /// Persisted user configuration for MacKeyRoll.

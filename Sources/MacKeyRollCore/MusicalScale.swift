@@ -13,6 +13,19 @@ public enum ScaleCategory: String, CaseIterable, Codable, Identifiable, Sendable
     public var title: String { rawValue }
 }
 
+/// Identifiable grouping of scales for SwiftUI pickers (avoiding tuple KeyPaths in `ForEach`).
+public struct ScaleCategoryGroup: Identifiable, Hashable, Sendable {
+    public let category: ScaleCategory
+    public let scales: [MusicalScale]
+
+    public var id: ScaleCategory { category }
+
+    public init(category: ScaleCategory, scales: [MusicalScale]) {
+        self.category = category
+        self.scales = scales
+    }
+}
+
 /// A musical scale defined by semitone intervals (`0...11`) relative to a root note.
 public struct MusicalScale: Identifiable, Hashable, Codable, Sendable {
     public let id: String
@@ -278,10 +291,10 @@ public enum ScaleCatalog {
     public static let defaultScale: MusicalScale = scale(id: naturalMinorID)
 
     /// Groups scales in canonical UI category order.
-    public static var scalesByCategory: [(category: ScaleCategory, scales: [MusicalScale])] {
+    public static var scalesByCategory: [ScaleCategoryGroup] {
         ScaleCategory.allCases.compactMap { category in
             let items = allScales.filter { $0.category == category }
-            return items.isEmpty ? nil : (category, items)
+            return items.isEmpty ? nil : ScaleCategoryGroup(category: category, scales: items)
         }
     }
 

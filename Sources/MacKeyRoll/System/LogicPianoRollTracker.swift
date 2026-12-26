@@ -37,6 +37,8 @@ struct ActivePianoRollFrame: Equatable, Sendable {
     let targetPID: pid_t
     let targetWindowNumber: Int
     let isDAWFrontmost: Bool
+    let hasOccludingNormalWindow: Bool
+    let isOverlayAboveTarget: Bool
     let metrics: PianoRollGridMetrics
     let detectedScale: DetectedLogicScale?
     let windowTitle: String
@@ -62,6 +64,7 @@ final class LogicPianoRollTracker {
 
     private var isTrackingActive = false
     private var readMIDINotes = true
+    private var overlayWindowNumber: Int = 0
 
     // Cached AX state strictly accessed on `queue`
     private var cachedPID: pid_t = 0
@@ -110,6 +113,19 @@ final class LogicPianoRollTracker {
         let zIndex: Int
     }
 
+    private struct NormalWindowEntry {
+        let windowID: Int
+        let ownerPID: pid_t
+        let bounds: Rect2D
+        let zIndex: Int
+    }
+
+    private struct WindowSnapshot {
+        let dawWindows: [CGWindowEntry]
+        let allNormalWindows: [NormalWindowEntry]
+        let overlayZIndex: Int?
+    }
+
     private static let pianoRollKeywords = [
         "piano roll", "piyano", "klavier", "ピアノロール", "피아노 롤", "钢琴卷帘", "pianoroll"
     ]
@@ -153,6 +169,12 @@ final class LogicPianoRollTracker {
                 self.stopInternal()
                 self.publish(.disabled)
             }
+        }
+    }
+
+    func setOverlayWindowNumber(_ windowNumber: Int) {
+        queue.async { [weak self] in
+            self?.overlayWindowNumber = windowNumber
         }
     }
 
@@ -261,7 +283,8 @@ final class LogicPianoRollTracker {
             }
         }
 
-        let cgWindows = Self.onScreenWindows(for: pid)
+        let snapshot = Self.onScreenWindowSnapshot(for: pid, overlayWindowNumber: overlayWindowNumber)
+        let cgWindows = snapshot.dawWindows
         if cgWindows.isEmpty {
             publish(.waitingForPianoRoll(dawName: targetApp.daw.displayName, dawVersion: cachedDAWVersion))
             scheduleTimer(intervalMs: isFrontmost ? 250 : 500)
@@ -341,6 +364,7 @@ final class LogicPianoRollTracker {
         }
 
         let keyboardRect = elements.keyboardScrollArea.flatMap { Self.readFrame($0) }
+        let currentRowHeight = layoutFrame.height / Double(PianoRollGridMetrics.totalMIDINotes)
 
         let sig = GeometrySignature(
             viewport: viewportRect,
@@ -359,7 +383,12 @@ final class LogicPianoRollTracker {
             let noteInterval = geometryChanged ? 0.05 : 0.12
             if (now - lastNoteReadTime) >= noteInterval {
                 lastNoteReadTime = now
-                lastNoteRects = Self.readMIDINoteRects(from: elements.layoutArea, clipRect: viewportRect, maxCount: 300)
+                lastNoteRects = Self.readMIDINoteRects(
+                    from: elements.layoutArea,
+                    clipRect: viewportRect,
+                    maxRowHeight: currentRowHeight,
+                    maxCount: 300
+                )
             }
         } else {
             lastNoteRects = []
@@ -374,6 +403,15 @@ final class LogicPianoRollTracker {
             midiNoteRects: lastNoteRects
         )
 
+        let overlayAXRect = metrics.overlayFrameRect
+        let hasOccludingNormalWindow = snapshot.allNormalWindows.contains { entry in
+            entry.zIndex < matchedCG.zIndex
+                && entry.windowID != matchedCG.windowID
+                && entry.windowID != overlayWindowNumber
+                && entry.bounds.intersection(overlayAXRect) != nil
+        }
+        let isOverlayAboveTarget = snapshot.overlayZIndex.map { $0 < matchedCG.zIndex } ?? false
+
         let frame = ActivePianoRollFrame(
             daw: targetApp.daw,
             dawName: targetApp.daw.displayName,
@@ -381,6 +419,8 @@ final class LogicPianoRollTracker {
             targetPID: pid,
             targetWindowNumber: matchedCG.windowID,
             isDAWFrontmost: isFrontmost,
+            hasOccludingNormalWindow: hasOccludingNormalWindow,
+            isOverlayAboveTarget: isOverlayAboveTarget,
             metrics: metrics,
             detectedScale: detectedScale,
             windowTitle: elements.windowTitle
@@ -757,11 +797,17 @@ final class LogicPianoRollTracker {
         return nil
     }
 
-    private static func readMIDINoteRects(from layoutArea: AXUIElement, clipRect: Rect2D, maxCount: Int) -> [Rect2D] {
+    private static func readMIDINoteRects(
+        from layoutArea: AXUIElement,
+        clipRect: Rect2D,
+        maxRowHeight: Double,
+        maxCount: Int
+    ) -> [Rect2D] {
         guard let kids = readElementArray(layoutArea, kAXChildrenAttribute as String) else {
             return []
         }
 
+        let maxAllowedHeight = maxRowHeight > 0 ? max(maxRowHeight * 1.6, 4.0) : Double.greatestFiniteMagnitude
         var rects: [Rect2D] = []
         rects.reserveCapacity(min(kids.count, maxCount))
 
@@ -770,6 +816,7 @@ final class LogicPianoRollTracker {
             let role = readString(child, kAXRoleAttribute as String) ?? ""
             guard role == (kAXLayoutItemRole as String) else { continue }
             guard let frame = readFrame(child) else { continue }
+            guard frame.height <= maxAllowedHeight else { continue }
             guard frame.intersection(clipRect) != nil else { continue }
             rects.append(frame)
         }
@@ -816,7 +863,8 @@ final class LogicPianoRollTracker {
             let ver = Self.readBundleVersion(for: target.app)
             lines.append("DAW: \(target.daw.detailedName) (\(target.daw.rawValue)) v\(ver) pid=\(pid)")
 
-            let cgWins = Self.onScreenWindows(for: pid)
+            let snapshot = Self.onScreenWindowSnapshot(for: pid, overlayWindowNumber: self.overlayWindowNumber)
+            let cgWins = snapshot.dawWindows
             lines.append("On-screen CGWindows: \(cgWins.count)")
             for w in cgWins.prefix(6) {
                 lines.append(String(format: "  win#%d z=%d frame=(%.1f,%.1f %.1fx%.1f)", w.windowID, w.zIndex, w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height))
@@ -830,7 +878,7 @@ final class LogicPianoRollTracker {
                 let collapseVal = found.collapseModeToggle.flatMap { Self.readBoolValue($0) }
                 let rawKey = found.keyPopUp.flatMap { Self.readString($0, kAXValueAttribute as String) } ?? "nil"
                 let rawScale = found.scalePopUp.flatMap { Self.readString($0, kAXValueAttribute as String) } ?? "nil"
-                let notesCount = Self.readMIDINoteRects(from: found.layoutArea, clipRect: sf, maxCount: 300).count
+                let notesCount = Self.readMIDINoteRects(from: found.layoutArea, clipRect: sf, maxRowHeight: rowH, maxCount: 300).count
 
                 lines.append("PianoRoll Window: \"\(found.windowTitle)\"")
                 lines.append(String(format: "  Viewport: (%.1f,%.1f %.1fx%.1f)", sf.x, sf.y, sf.width, sf.height))
@@ -874,6 +922,7 @@ final class LogicPianoRollTracker {
             kAXMovedNotification as String,
             kAXResizedNotification as String,
             kAXFocusedWindowChangedNotification as String,
+            kAXMainWindowChangedNotification as String,
             kAXWindowMiniaturizedNotification as String,
             kAXWindowDeminiaturizedNotification as String,
             kAXUIElementDestroyedNotification as String
@@ -897,33 +946,53 @@ final class LogicPianoRollTracker {
 
     // MARK: - CoreGraphics & AX Helpers
 
-    private static func onScreenWindows(for pid: pid_t) -> [CGWindowEntry] {
+    private static func onScreenWindowSnapshot(for pid: pid_t, overlayWindowNumber: Int) -> WindowSnapshot {
         guard let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return []
+            return WindowSnapshot(dawWindows: [], allNormalWindows: [], overlayZIndex: nil)
         }
 
-        var entries: [CGWindowEntry] = []
+        var dawEntries: [CGWindowEntry] = []
+        var normalEntries: [NormalWindowEntry] = []
+        var overlayZIndex: Int?
+
         for (idx, dict) in rawList.enumerated() {
-            guard let ownerPID = dict[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid else {
-                continue
+            guard let wid = dict[kCGWindowNumber as String] as? Int else { continue }
+            if overlayWindowNumber > 0 && wid == overlayWindowNumber {
+                overlayZIndex = idx
             }
+
             let layer = dict[kCGWindowLayer as String] as? Int ?? -1
             guard layer == 0 else { continue }
-            guard let wid = dict[kCGWindowNumber as String] as? Int,
+
+            guard let ownerPID = dict[kCGWindowOwnerPID as String] as? pid_t,
                   let boundsDict = dict[kCGWindowBounds as String] as? [String: Any],
                   let cgRect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
             else {
                 continue
             }
+
             let rect = Rect2D(
                 x: Double(cgRect.origin.x),
                 y: Double(cgRect.origin.y),
                 width: Double(cgRect.size.width),
                 height: Double(cgRect.size.height)
             )
-            entries.append(CGWindowEntry(windowID: wid, bounds: rect, zIndex: idx))
+
+            if ownerPID == pid {
+                dawEntries.append(CGWindowEntry(windowID: wid, bounds: rect, zIndex: idx))
+            }
+
+            let alpha = dict[kCGWindowAlpha as String] as? Double ?? 1.0
+            if alpha >= 0.05 && rect.width >= 60 && rect.height >= 60 {
+                normalEntries.append(NormalWindowEntry(windowID: wid, ownerPID: ownerPID, bounds: rect, zIndex: idx))
+            }
         }
-        return entries
+
+        return WindowSnapshot(
+            dawWindows: dawEntries,
+            allNormalWindows: normalEntries,
+            overlayZIndex: overlayZIndex
+        )
     }
 
     private static func matchCGWindow(for axFrame: Rect2D, in windows: [CGWindowEntry]) -> CGWindowEntry? {

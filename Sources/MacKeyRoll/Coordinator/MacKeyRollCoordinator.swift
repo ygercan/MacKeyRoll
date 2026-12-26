@@ -127,6 +127,10 @@ final class MacKeyRollCoordinator: ObservableObject {
             }
         }
 
+        overlayManager.onOverlayWindowNumberChanged = { [weak self] windowNumber in
+            self?.tracker.setOverlayWindowNumber(windowNumber)
+        }
+
         lifecycleObserver.onShouldHideOverlay = { [weak self] in
             self?.overlayManager.hide()
         }

@@ -100,4 +100,43 @@ final class PianoRollGeometryTests: XCTestCase {
         let cocoa = PianoRollGridMetrics.axRectToCocoa(axRect: overlay, primaryScreenHeight: 900)
         XCTAssertEqual(cocoa, Rect2D(x: 528, y: 65, width: 912, height: 492))
     }
+
+    func testOversizedCutoutsAreFilteredAndNarrowNotesRemain() {
+        let notes: [Rect2D] = [
+            Rect2D(x: 620, y: 487, width: 2.0, height: 16),   // narrow valid MIDI note
+            Rect2D(x: 650, y: 400, width: 400, height: 220),  // oversized selection/rubberband box (> 16 * 1.6 = 25.6)
+            Rect2D(x: 700, y: 487, width: 120, height: 25.0)  // borderline valid (<= 25.6)
+        ]
+
+        let metrics = PianoRollGridMetrics(
+            viewportRect: scrollArea,
+            layoutCanvasRect: canvas,
+            keyboardStripRect: keyboard,
+            midiNoteRects: notes
+        )
+
+        let cutouts = metrics.localNoteCutouts(maxCount: 300)
+        XCTAssertEqual(cutouts.count, 2)
+        XCTAssertEqual(cutouts[0].width, 2.0, accuracy: 0.001)
+        XCTAssertEqual(cutouts[1].width, 120.0, accuracy: 0.001)
+    }
+
+    func testOverlayPlacementPolicyAllCases() {
+        XCTAssertEqual(
+            OverlayPlacementPolicy.layerMode(isDAWFrontmost: true, hasOccludingNormalWindow: false),
+            .elevatedAboveNormal
+        )
+        XCTAssertEqual(
+            OverlayPlacementPolicy.layerMode(isDAWFrontmost: true, hasOccludingNormalWindow: true),
+            .normalRelativeToTarget
+        )
+        XCTAssertEqual(
+            OverlayPlacementPolicy.layerMode(isDAWFrontmost: false, hasOccludingNormalWindow: false),
+            .normalRelativeToTarget
+        )
+        XCTAssertEqual(
+            OverlayPlacementPolicy.layerMode(isDAWFrontmost: false, hasOccludingNormalWindow: true),
+            .normalRelativeToTarget
+        )
+    }
 }
